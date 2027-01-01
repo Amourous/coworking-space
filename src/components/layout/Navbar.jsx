@@ -53,7 +53,7 @@ export default function Navbar() {
               <div className="flex items-center gap-4">
                 <Link to={profile?.role === 'admin' ? '/admin' : '/dashboard'} className="flex items-center gap-2 text-sm font-medium hover:text-primary transition-colors">
                   <User className="w-4 h-4" />
-                  {profile?.full_name || t('nav.dashboard')}
+                  {profile?.full_name || user?.user_metadata?.full_name || user?.name || t('nav.dashboard')}
                 </Link>
                 <button onClick={handleSignOut} className="btn-secondary text-sm py-1.5">
                   {t('nav.signout')}

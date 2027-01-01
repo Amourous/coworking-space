@@ -65,7 +65,7 @@ export default function Dashboard() {
     <div className="section-container pt-8">
       <div className="flex justify-between items-end mb-10 pb-6 border-b border-white/10">
         <div>
-          <h1 className="text-3xl md:text-4xl font-bold mb-2">Welcome back, {profile?.full_name?.split(' ')[0] || 'User'}!</h1>
+          <h1 className="text-3xl md:text-4xl font-bold mb-2">Welcome back, {(profile?.full_name || user?.user_metadata?.full_name || user?.user_metadata?.name || user?.name || user?.email?.split('@')[0] || 'User').split(' ')[0]}!</h1>
           <p className="text-textMuted">Manage your upcoming workspace reservations.</p>
         </div>
         <Link to="/spaces" className="btn-primary py-2 px-6 hidden sm:block">

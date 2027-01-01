@@ -1,48 +1,29 @@
-import { createContext, useContext, useEffect, useState } from 'react';
+import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { supabase } from '../lib/supabase';
 
 const AuthContext = createContext({});
 
 export const useAuth = () => useContext(AuthContext);
 
+const authName = (authUser) =>
+  authUser?.user_metadata?.full_name ||
+  authUser?.user_metadata?.name ||
+  authUser?.name ||
+  null;
+
 export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
   const [profile, setProfile] = useState(null);
   const [session, setSession] = useState(null);
   const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    // Get initial session
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      setSession(session);
-      setUser(session?.user ?? null);
-      if (session?.user) {
-        fetchProfile(session.user);
-      } else {
-        setLoading(false);
-      }
-    });
-
-    // Listen for auth changes
-    const { data: { subscription } } = supabase.auth.onAuthStateChange(
-      (_event, session) => {
-        setSession(session);
-        setUser(session?.user ?? null);
-        if (session?.user) {
-          fetchProfile(session.user);
-        } else {
-          setProfile(null);
-          setLoading(false);
-        }
-      }
-    );
-
-    return () => {
-      subscription.unsubscribe();
-    };
-  }, []);
+  const profileForRef = useRef(null);
 
   const fetchProfile = async (authUser) => {
+    if (!authUser) return null;
+    // Avoid duplicate fetches when signIn and onAuthStateChange
+    // both fire for the same user.
+    if (profileForRef.current === authUser.id) return null;
+    profileForRef.current = authUser.id;
     try {
       const { data, error } = await supabase
         .from('profiles')
@@ -51,8 +32,21 @@ export const AuthProvider = ({ children }) => {
         .single();
 
       if (!error && data) {
-        setProfile(data);
-        return;
+        // Backfill the name if the profile row was created
+        // before the auth user carried one.
+        const name = authName(authUser);
+        if (!data.full_name && name) {
+          const { data: updated } = await supabase
+            .from('profiles')
+            .update({ full_name: name, email: authUser.email || data.email })
+            .eq('id', authUser.id)
+            .select()
+            .single();
+          setProfile(updated || { ...data, full_name: name });
+        } else {
+          setProfile(data);
+        }
+        return data;
       }
 
       // Neon Auth has no auth.users signup trigger (the old
@@ -62,7 +56,7 @@ export const AuthProvider = ({ children }) => {
         .from('profiles')
         .insert({
           id: authUser.id,
-          full_name: authUser.user_metadata?.full_name || authUser.name || null,
+          full_name: authName(authUser),
           email: authUser.email || null,
         })
         .select()
@@ -70,25 +64,75 @@ export const AuthProvider = ({ children }) => {
 
       if (insertError) throw insertError;
       setProfile(created);
+      return created;
     } catch (error) {
       console.error('Error fetching profile:', error);
+      profileForRef.current = null;
+      return null;
     } finally {
       setLoading(false);
     }
   };
 
+  // Apply a session to state immediately. Neon Auth's
+  // onAuthStateChange does not reliably fire after
+  // signInWithPassword/signOut in this client, which left the
+  // UI stuck on /login with a stale header until reload — so
+  // signIn/signUp/signOut update state themselves and the
+  // listener is only a backup.
+  const applySession = (nextSession) => {
+    setSession(nextSession ?? null);
+    setUser(nextSession?.user ?? null);
+    if (nextSession?.user) {
+      return fetchProfile(nextSession.user);
+    }
+    profileForRef.current = null;
+    setProfile(null);
+    setLoading(false);
+    return Promise.resolve(null);
+  };
+
+  useEffect(() => {
+    supabase.auth.getSession()
+      .then(({ data: { session } }) => applySession(session))
+      .catch((err) => {
+        console.error('Session check failed:', err);
+        setLoading(false);
+      });
+
+    const { data: { subscription } } = supabase.auth.onAuthStateChange(
+      (_event, nextSession) => {
+        // Ignore stale listener events that contradict a
+        // session we just applied ourselves.
+        setSession((current) => {
+          if (!nextSession && current) return current;
+          return nextSession ?? null;
+        });
+        if (nextSession?.user) {
+          setUser(nextSession.user);
+          fetchProfile(nextSession.user);
+        }
+      }
+    );
+
+    return () => subscription.unsubscribe();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const signUp = async (email, password, fullName) => {
     const { data, error } = await supabase.auth.signUp({
       email,
       password,
-      options: {
-        data: {
-          full_name: fullName,
-          name: fullName,
-        }
-      }
+      options: { data: { full_name: fullName, name: fullName } },
     });
     if (error) throw error;
+    if (data?.session) {
+      await applySession(data.session);
+    } else if (data?.user) {
+      // Session may exist even if not returned; check once.
+      const { data: sessionData } = await supabase.auth.getSession();
+      if (sessionData?.session) await applySession(sessionData.session);
+    }
     return data;
   };
 
@@ -98,12 +142,32 @@ export const AuthProvider = ({ children }) => {
       password,
     });
     if (error) throw error;
+    let nextSession = data?.session ?? null;
+    if (!nextSession) {
+      const { data: sessionData } = await supabase.auth.getSession();
+      nextSession = sessionData?.session ?? null;
+    }
+    if (nextSession) {
+      await applySession(nextSession);
+    } else if (data?.user) {
+      setUser(data.user);
+      await fetchProfile(data.user);
+    }
     return data;
   };
 
   const signOut = async () => {
-    const { error } = await supabase.auth.signOut();
-    if (error) throw error;
+    try {
+      const { error } = await supabase.auth.signOut();
+      if (error) throw error;
+    } finally {
+      // Clear local state even if the listener never fires.
+      profileForRef.current = null;
+      setSession(null);
+      setUser(null);
+      setProfile(null);
+      setLoading(false);
+    }
   };
 
   return (
