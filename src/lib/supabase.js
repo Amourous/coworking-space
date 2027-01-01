@@ -1,10 +1,22 @@
-import { createClient } from '@supabase/supabase-js'
+import { createClient } from '@neon/neon-js/supabase'
 
-const supabaseUrl = import.meta.env.VITE_SUPABASE_URL
-const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY
+// Neon Auth (Better Auth) + Neon Data API (PostgREST) behind the
+// Supabase-compatible client API the app already uses.
+// Public endpoints only (not secrets); set in netlify.toml
+// [build.environment] or a local .env. allowAnonymous lets
+// signed-out visitors read public spaces/cafeteria/testimonials
+// (RLS grants the `anonymous` role SELECT on those tables).
+const authUrl = import.meta.env.VITE_NEON_AUTH_URL
+const dataApiUrl = import.meta.env.VITE_NEON_DATA_API_URL
 
-if (!supabaseUrl || !supabaseAnonKey) {
-  throw new Error("Missing Supabase environment variables.")
+if (!authUrl || !dataApiUrl) {
+  throw new Error('Missing Neon environment variables (VITE_NEON_AUTH_URL / VITE_NEON_DATA_API_URL).')
 }
 
-export const supabase = createClient(supabaseUrl, supabaseAnonKey)
+export const neon = createClient({
+  auth: { url: authUrl, allowAnonymous: true },
+  dataApi: { url: dataApiUrl },
+})
+
+// Backwards-compatible alias: existing callers import { supabase }.
+export const supabase = neon

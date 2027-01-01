@@ -17,7 +17,7 @@ export const AuthProvider = ({ children }) => {
       setSession(session);
       setUser(session?.user ?? null);
       if (session?.user) {
-        fetchProfile(session.user.id);
+        fetchProfile(session.user);
       } else {
         setLoading(false);
       }
@@ -29,7 +29,7 @@ export const AuthProvider = ({ children }) => {
         setSession(session);
         setUser(session?.user ?? null);
         if (session?.user) {
-          fetchProfile(session.user.id);
+          fetchProfile(session.user);
         } else {
           setProfile(null);
           setLoading(false);
@@ -42,16 +42,34 @@ export const AuthProvider = ({ children }) => {
     };
   }, []);
 
-  const fetchProfile = async (userId) => {
+  const fetchProfile = async (authUser) => {
     try {
       const { data, error } = await supabase
         .from('profiles')
         .select('*')
-        .eq('id', userId)
+        .eq('id', authUser.id)
         .single();
-        
-      if (error) throw error;
-      setProfile(data);
+
+      if (!error && data) {
+        setProfile(data);
+        return;
+      }
+
+      // Neon Auth has no auth.users signup trigger (the old
+      // Supabase schema created the profile row in Postgres),
+      // so create the profile on first sign-in instead.
+      const { data: created, error: insertError } = await supabase
+        .from('profiles')
+        .insert({
+          id: authUser.id,
+          full_name: authUser.user_metadata?.full_name || authUser.name || null,
+          email: authUser.email || null,
+        })
+        .select()
+        .single();
+
+      if (insertError) throw insertError;
+      setProfile(created);
     } catch (error) {
       console.error('Error fetching profile:', error);
     } finally {
@@ -66,6 +84,7 @@ export const AuthProvider = ({ children }) => {
       options: {
         data: {
           full_name: fullName,
+          name: fullName,
         }
       }
     });

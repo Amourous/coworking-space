@@ -1,6 +1,19 @@
 [build]
-  command = "npm run build"
+  command = "npm install --legacy-peer-deps && npm run build"
   publish = "dist"
+  functions = "netlify/functions"
+
+[build.environment]
+  NPM_FLAGS = "--legacy-peer-deps"
+  VITE_NEON_AUTH_URL = "https://ep-wispy-voice-bg5v0s2x.neonauth.c-9.eu-central-1.aws.neon.tech/neondb/auth"
+  VITE_NEON_DATA_API_URL = "https://ep-wispy-voice-bg5v0s2x.apirest.c-9.eu-central-1.aws.neon.tech/neondb/rest/v1"
+
+# AI chat widget posts to /api/ai-chat (Cloudflare Pages path);
+# on Netlify it is served by netlify/functions/ai-chat.js.
+[[redirects]]
+  from = "/api/ai-chat"
+  to = "/.netlify/functions/ai-chat"
+  status = 200
 
 [[redirects]]
   from = "/*"

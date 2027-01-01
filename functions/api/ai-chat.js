@@ -61,11 +61,13 @@ Guidelines:
 
     // If env.AI is bound in Cloudflare dashboard:
     if (env.AI) {
-      const response = await env.AI.run('@cf/meta/llama-3-8b-instruct', {
+      const response = await env.AI.run('@cf/meta/llama-3.1-8b-instruct-fp8-fast', {
         messages: aiMessages
       });
 
-      return new Response(JSON.stringify({ response: response.response, provider: "workers-ai" }), {
+      const aiText = response.choices?.[0]?.message?.content
+        ?? (typeof response.response === 'string' ? response.response : '');
+      return new Response(JSON.stringify({ response: aiText, provider: "workers-ai" }), {
         headers: { 'Content-Type': 'application/json' }
       });
     }
