@@ -18,7 +18,7 @@ export const AuthProvider = ({ children }) => {
   const [loading, setLoading] = useState(true);
   const profileForRef = useRef(null);
 
-  const fetchProfile = async (authUser) => {
+  const fetchProfile = async (authUser, nameOverride = null) => {
     if (!authUser) return null;
     // Avoid duplicate fetches when signIn and onAuthStateChange
     // both fire for the same user.
@@ -34,7 +34,7 @@ export const AuthProvider = ({ children }) => {
       if (!error && data) {
         // Backfill the name if the profile row was created
         // before the auth user carried one.
-        const name = authName(authUser);
+        const name = nameOverride || authName(authUser);
         if (!data.full_name && name) {
           const { data: updated } = await supabase
             .from('profiles')
@@ -56,7 +56,7 @@ export const AuthProvider = ({ children }) => {
         .from('profiles')
         .insert({
           id: authUser.id,
-          full_name: authName(authUser),
+          full_name: nameOverride || authName(authUser),
           email: authUser.email || null,
         })
         .select()
@@ -80,11 +80,11 @@ export const AuthProvider = ({ children }) => {
   // UI stuck on /login with a stale header until reload — so
   // signIn/signUp/signOut update state themselves and the
   // listener is only a backup.
-  const applySession = (nextSession) => {
+  const applySession = (nextSession, nameOverride = null) => {
     setSession(nextSession ?? null);
     setUser(nextSession?.user ?? null);
     if (nextSession?.user) {
-      return fetchProfile(nextSession.user);
+      return fetchProfile(nextSession.user, nameOverride);
     }
     profileForRef.current = null;
     setProfile(null);
@@ -123,15 +123,20 @@ export const AuthProvider = ({ children }) => {
     const { data, error } = await supabase.auth.signUp({
       email,
       password,
+      // Better Auth's native field is `name`; the Supabase-style
+      // options.data is kept for compatibility. The adapter may
+      // drop both, so fullName is also passed through to profile
+      // creation below — the greeting reads profiles.full_name.
+      name: fullName,
       options: { data: { full_name: fullName, name: fullName } },
     });
     if (error) throw error;
     if (data?.session) {
-      await applySession(data.session);
+      await applySession(data.session, fullName);
     } else if (data?.user) {
       // Session may exist even if not returned; check once.
       const { data: sessionData } = await supabase.auth.getSession();
-      if (sessionData?.session) await applySession(sessionData.session);
+      if (sessionData?.session) await applySession(sessionData.session, fullName);
     }
     return data;
   };

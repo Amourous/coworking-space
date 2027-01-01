@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
 import { format } from 'date-fns';
@@ -12,6 +12,20 @@ export default function Dashboard() {
   const { lang, t } = useLang();
   const [reservations, setReservations] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [cancelTarget, setCancelTarget] = useState(null);
+  const [cancelling, setCancelling] = useState(false);
+  const [cancelError, setCancelError] = useState(null);
+  const keepButtonRef = useRef(null);
+
+  useEffect(() => {
+    if (cancelTarget) keepButtonRef.current?.focus();
+  }, [cancelTarget]);
+
+  useEffect(() => {
+    const onKey = (e) => { if (e.key === 'Escape' && !cancelling) setCancelTarget(null); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [cancelling]);
 
   useEffect(() => {
     async function fetchReservations() {
@@ -36,23 +50,28 @@ export default function Dashboard() {
     fetchReservations();
   }, [user]);
 
-  const handleCancel = async (id) => {
-    if (!confirm('Are you sure you want to cancel this booking?')) return;
-    
+  const handleCancel = async () => {
+    if (!cancelTarget) return;
+    const id = cancelTarget.id;
+    setCancelling(true);
+    setCancelError(null);
     try {
       const { error } = await supabase
         .from('reservations')
         .update({ status: 'cancelled' })
         .eq('id', id);
-        
+
       if (error) throw error;
-      
-      setReservations(prev => prev.map(res => 
+
+      setReservations(prev => prev.map(res =>
         res.id === id ? { ...res, status: 'cancelled' } : res
       ));
+      setCancelTarget(null);
     } catch (err) {
-      alert('Failed to cancel booking.');
+      setCancelError('Failed to cancel booking. Please try again.');
       console.error(err);
+    } finally {
+      setCancelling(false);
     }
   };
 
@@ -123,7 +142,7 @@ export default function Dashboard() {
                 
                 <div className="mt-auto border-t border-white/5 pt-4">
                   <button 
-                    onClick={() => handleCancel(res.id)}
+                    onClick={() => { setCancelError(null); setCancelTarget(res); }}
                     className="flex items-center justify-center gap-2 w-full text-danger hover:bg-danger/10 py-2 rounded-lg transition-colors text-sm font-medium"
                   >
                     <XCircle className="w-4 h-4" /> Cancel Booking
@@ -165,6 +184,51 @@ export default function Dashboard() {
                 ))}
               </tbody>
             </table>
+          </div>
+        </div>
+      )}
+
+      {cancelTarget && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+          onClick={() => { if (!cancelling) setCancelTarget(null); }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="cancel-booking-title"
+            className="bg-surface border border-white/10 rounded-2xl p-6 max-w-sm w-full shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h2 id="cancel-booking-title" className="text-lg font-semibold mb-2">
+              Cancel this booking?
+            </h2>
+            <p className="text-textMuted text-sm mb-6">
+              Are you sure you want to cancel your booking for{' '}
+              {lang === 'ar' && cancelTarget.space?.name_ar ? cancelTarget.space.name_ar : cancelTarget.space?.name}{' '}
+              on {format(new Date(cancelTarget.booking_date), 'EEEE, MMMM d, yyyy')}?
+            </p>
+            {cancelError && (
+              <p role="alert" className="text-danger text-sm mb-4">{cancelError}</p>
+            )}
+            <div className="flex gap-3 justify-end">
+              <button
+                ref={keepButtonRef}
+                onClick={() => setCancelTarget(null)}
+                disabled={cancelling}
+                className="py-2 px-5 rounded-lg border border-white/10 hover:bg-white/5 transition-colors text-sm font-medium disabled:opacity-50"
+              >
+                Keep Booking
+              </button>
+              <button
+                onClick={handleCancel}
+                disabled={cancelling}
+                className="py-2 px-5 rounded-lg bg-danger text-white hover:bg-danger/90 transition-colors text-sm font-medium disabled:opacity-50 flex items-center gap-2"
+              >
+                {cancelling && <Loader2 className="w-4 h-4 animate-spin" />}
+                Yes, Cancel Booking
+              </button>
+            </div>
           </div>
         </div>
       )}
